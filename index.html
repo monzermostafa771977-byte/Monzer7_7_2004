@@ -405,7 +405,12 @@ function used(y, t){
   }).reduce(function(a,l){ return a + l.days; }, 0);
 }
 
-function totalReplacementEarned(){ return S.work.filter(function(w){ return w.kind === 'weekend'; }).length; }
+function totalReplacementEarned(){
+  // Defensive accounting: one compensatory day per calendar date, never per duplicate row.
+  var dates=new Set();
+  S.work.forEach(function(w){if(w&&w.kind==='weekend'&&isDateValue(w.date))dates.add(w.date);});
+  return dates.size;
+}
 function replacementBalance(){
   var earned = totalReplacementEarned() + (S.manualRepEarned || 0);
   var taken = S.leaves.filter(function(l){ return l.type === 'replacement'; }).reduce(function(a,l){ return a + l.days; }, 0) + (S.manualRepDeducted || 0);
@@ -989,7 +994,11 @@ function vRep(){
   var monthlyExtraTaxDeduction = monthlyExtraGross * selectedBracketPct;
   var monthlyExtraNet = monthlyExtraGross - monthlyExtraTaxDeduction;
 
-  var profitTaxDeduction = totalAnnualProfit * selectedBracketPct;
+  // Progressive estimate: tax attributable to the bonus is the difference
+  // between tax on income with the bonus and tax on base income alone.
+  var profitTaxDeduction = isAutoBracket
+    ? Math.max(0, calcFullProgressiveTax(annualBaseSalary + totalAnnualProfit) - calcFullProgressiveTax(annualBaseSalary))
+    : totalAnnualProfit * selectedBracketPct;
   var profitNet = totalAnnualProfit - profitTaxDeduction;
 
   var totalAnnualTaxEst = isAutoBracket ? calcFullProgressiveTax(estAnnualIncome) : (estAnnualIncome * selectedBracketPct);
@@ -1020,7 +1029,7 @@ function vRep(){
   h += '<div class="card" style="border: 2px solid var(--pr); border-radius: 16px; padding: 16px;">';
   h += '<h2>⚖️ 3. اختيار الشريحة الضريبية والحساب الفوري للخصم</h2>';
   h += '<div class="row" style="margin-bottom: 12px;"><div><label>الشريحة الضريبية المعتمدة</label><select id="tax_bracket_sel">';
-  h += '<option value="auto" '+(S.taxBracketChoice==='auto'?'selected':'')+'>تلقائي (تقدير مبسط داخل التطبيق)</option>';
+  h += '<option value="auto" '+(S.taxBracketChoice==='auto'?'selected':'')+'>تلقائي (تقدير تصاعدي مبسط — راجع الشرائح)</option>';
   h += '<option value="0" '+(S.taxBracketChoice==='0'?'selected':'')+'>شريحة 0% (معفى حتى 40 ألف سنوياً)</option>';
   h += '<option value="10" '+(S.taxBracketChoice==='10'?'selected':'')+'>شريحة 10% (من 40 ألف إلى 55 ألف)</option>';
   h += '<option value="15" '+(S.taxBracketChoice==='15'?'selected':'')+'>شريحة 15% (من 55 ألف إلى 70 ألف)</option>';
@@ -1036,7 +1045,7 @@ function vRep(){
 
   h += '<h2 style="font-size:15px; margin-top:14px; color:var(--tx);">📌 خصم الضريبة من الأرباح والمكافآت السنوية</h2>';
   h += '<div class="kv"><span>الأرباح الإجمالية المستحقة قبل الضريبة</span><b>' + money(totalAnnualProfit) + '</b></div>';
-  h += '<div class="kv" style="color:var(--wr)"><span>الضريبة المستقطعة من الأرباح (' + (selectedBracketPct*100) + '%)</span><b style="color:var(--wr)">- ' + money(profitTaxDeduction) + '</b></div>';
+  h += '<div class="kv" style="color:var(--wr)"><span>الضريبة الإضافية التقديرية على الأرباح (' + (isAutoBracket ? 'بحساب تصاعدي' : (selectedBracketPct*100)+'%') + ')</span><b style="color:var(--wr)">- ' + money(profitTaxDeduction) + '</b></div>';
   h += '<div class="kv" style="background:var(--okb); padding:8px; border-radius:8px;"><span>صافي الأرباح السنوية التي تدخل جيبك</span><b style="color:var(--ok)">' + money(profitNet) + '</b></div>';
 
   h += '<h2 style="font-size:15px; margin-top:14px; color:var(--tx);">🌙 خصم الضريبة من العمل الإضافي والسهر للشهر الحالي</h2>';
@@ -1146,7 +1155,7 @@ function vSettings(){
   h += '<div class="card"><h2>💾 النسخ الاحتياطي وتصدير البيانات</h2>';
   h += '<div class="row">';
   h += '<button data-a="exp_json">تصدير النسخة (JSON)</button>';
-  h += '<button data-a="exp_csv" class="sec">تصدير كملف Excel / CSV</button>';
+  h += '<button data-a="exp_csv" class="sec">تصدير CSV متوافق مع Excel</button>';
   h += '</div>';
   h += '<label style="margin-top:12px">استرجاع نسخة احتياطية</label>';
   h += '<div class="sub">تلصق النسخ المحلية بصيغة JSON. تظهر المعاينة ملخصاً آمناً قبل أي استبدال؛ بيانات الجهاز المصدر لا تتضمنها الصيغة الحالية.</div><textarea id="bkt" rows="5" placeholder="الصق محتوى ملف JSON هنا..."></textarea>';
@@ -1510,8 +1519,10 @@ document.addEventListener('click', function(e){
     alert('تم حفظ اختيار الشريحة الضريبية بنجاح ✅');
   }
   else if(a === 'sal'){
-    S.salary = Math.max(0,parseFloat(V('sal')) || 0);
-    S.basicSalary = Math.max(0,parseFloat(V('bsal')) || 0);
+    var salaryInput=V('sal'),basicInput=V('bsal');
+    if((salaryInput!==''&&(!Number.isFinite(Number(salaryInput))||Number(salaryInput)<0))||(basicInput!==''&&(!Number.isFinite(Number(basicInput))||Number(basicInput)<0))){alert('أدخل قيماً مالية صحيحة غير سالبة. لم يتم تغيير المرتبات.');return;}
+    S.salary = Math.max(0,Number(salaryInput)||0);
+    S.basicSalary = Math.max(0,Number(basicInput)||0);
     alert('تم حفظ بيانات المرتب بنجاح ✅');
   }
   else if(a === 'save_profit'){
