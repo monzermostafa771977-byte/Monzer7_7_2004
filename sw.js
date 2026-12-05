@@ -1,8 +1,8 @@
-/* Dawami PWA app shell. Bump CACHE_NAME for each published release. */
-var CACHE_NAME = 'duwami-pwa-v19-5';
+/* Administrative Affairs PWA app shell. Bump CACHE_NAME for each published release. */
+var CACHE_NAME = 'admin-affairs-pwa-v21-1';
 var REQUIRED_SHELL = ['./', './index.html'];
 var OPTIONAL_SHELL = ['./manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
-var OWN_CACHE_PREFIXES = ['duwami-pwa-', 'monzer-pwa-'];
+var OWN_CACHE_PREFIXES = ['admin-affairs-pwa-'];
 
 function shellRequest(path) {
   return new Request(new URL(path, self.registration.scope).href, { cache: 'reload' });
@@ -20,7 +20,7 @@ self.addEventListener('install', function(event) {
     // from working offline. Try each auxiliary file independently.
     await Promise.all(OPTIONAL_SHELL.map(function(path) {
       return cache.add(shellRequest(path)).catch(function(error) {
-        console.warn('[Dawami] Optional offline asset was not cached:', path, error);
+        console.warn('[Administrative Affairs] Optional offline asset was not cached:', path, error);
       });
     }));
 
